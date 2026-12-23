@@ -141,6 +141,74 @@ class Acceptance(unittest.TestCase):
             self.assertEqual(actions.close_pids("nvsphelper64.exe", "peut_etre_ferme",
                                                 [3852], set()), (0, 1))
 
+    def test_8_imposteurs(self):
+        """Un nom Windows ne protège pas un faux fichier ; l'original reste protégé."""
+        sys32 = os.path.join(os.environ["SystemRoot"], "System32")
+        can = actions.can_close
+        self.assertTrue(can("svchost.exe", "vital", path=r"D:\Truc\svchost.exe")[0])
+        self.assertTrue(can("MsMpEng.exe", "vital", path=r"D:\Truc\MsMpEng.exe",
+                            signature="non_signe")[0])
+        # originaux, ou doute (chemin inconnu, signature pas encore vérifiée) : protégés
+        for name, path, sig in (("svchost.exe", sys32 + r"\svchost.exe", "signe"),
+                                ("svchost.exe", sys32 + r"\svchost.exe", "non_signe"),
+                                ("svchost.exe", "", ""),
+                                ("svchost.exe", r"C:\Windows\Autre\svchost.exe", ""),
+                                ("explorer.exe", r"C:\Windows\SysWOW64\explorer.exe", "signe"),
+                                ("MsMpEng.exe", r"C:\ProgramData\X\MsMpEng.exe", "signe"),
+                                ("MsMpEng.exe", r"C:\ProgramData\X\MsMpEng.exe", "")):
+            self.assertFalse(can(name, "vital", path=path, signature=sig)[0], (name, path, sig))
+        # faux Chrome non signé, n'importe où ; pas d'alerte sur les cas légitimes
+        why = safety.suspect_reasons
+        self.assertTrue(why("chrome.exe", r"D:\Truc\chrome.exe", "non_signe", True, False, "Google"))
+        self.assertFalse(why("chrome.exe", r"D:\Truc\chrome.exe", "signe", True, False, "Google"))
+        self.assertFalse(why("7zFM.exe", r"C:\Program Files\7-Zip\7zFM.exe", "non_signe", True,
+                             False, "Igor Pavlov"))
+        store = os.path.join(os.environ["ProgramFiles"], "WindowsApps", "x", "Photos.exe")
+        self.assertFalse(why("Photos.exe", store, "non_signe", True, False, "Microsoft"))
+
+    def test_8b_ferme_le_faux_svchost_jamais_un_autre(self):
+        d = tempfile.mkdtemp(prefix="faux_", dir=_TMP)
+        fake = os.path.join(d, "svchost.exe")
+        shutil.copy(os.path.join(os.environ["SystemRoot"], "System32", "PING.EXE"), fake)
+        p = subprocess.Popen([fake, "-n", "60", "127.0.0.1"], stdout=subprocess.DEVNULL,
+                             creationflags=0x08000000)
+        try:
+            time.sleep(0.5)
+            # chemin annoncé différent du vrai fichier : on ne touche à rien
+            self.assertEqual(actions.close_pids("svchost.exe", "inconnu", [p.pid], set(),
+                                                r"D:\Autre\svchost.exe"), (0, 0))
+            self.assertIsNone(p.poll())
+            self.assertEqual(actions.close_pids("svchost.exe", "inconnu", [p.pid], set(), fake),
+                             (1, 0))
+            self.assertIsNotNone(p.poll())
+        finally:
+            p.kill()
+            p.wait()
+
+    def test_9_base_abimee_restauree(self):
+        kb = KnowledgeBase()
+        self.assertIsNone(kb.recovered)
+        kb.update_entry("MonAppli.exe", "Ma description", "peut_etre_ferme")
+        text = config.BASE_FILE.read_text(encoding="utf-8")
+        for damaged in (text[:len(text) // 2], "", '{"version": 1}'):
+            config.BASE_FILE.write_text(damaged, encoding="utf-8")
+            kb2 = KnowledgeBase()
+            self.assertTrue(kb2.recovered)
+            self.assertEqual(kb2.get("monappli.exe")["description"], "Ma description")
+            self.assertIsNone(KnowledgeBase().recovered)  # réparée sur le disque
+        self.assertTrue(list(config.DATA_DIR.glob("base.json.abime-*")))
+
+    def test_9b_demarrages_ne_chassent_pas_les_sauvegardes(self):
+        kb = KnowledgeBase()
+        kb.backup("modification")
+        n = len(list(config.BACKUP_DIR.glob("*_modification.json")))
+        for i in range(30):
+            (config.BACKUP_DIR / f"base_202001{i + 1:02d}-000000_demarrage.json").write_text("{}")
+        kb.backup("demarrage")
+        kb.backup("demarrage")
+        self.assertEqual(len(list(config.BACKUP_DIR.glob("*_demarrage.json"))), 7)
+        self.assertEqual(len(list(config.BACKUP_DIR.glob("*_modification.json"))), n)
+
     def test_7_faux_svchost(self):
         self.assertEqual(safety.impersonated_system_name("svch0st.exe"), "svchost.exe")
         self.assertEqual(safety.impersonated_system_name("scvhost.exe"), "svchost.exe")

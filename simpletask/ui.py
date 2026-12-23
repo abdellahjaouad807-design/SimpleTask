@@ -60,8 +60,13 @@ def fmt_duration(s):
 
 class Row:
     """Ce qu'on affiche pour une application (un groupe de processus)."""
-    __slots__ = ("g", "entry", "display", "category", "shown_cat", "reasons", "gourmand",
+    __slots__ = ("impostor", "g", "entry", "display", "category", "shown_cat", "reasons", "gourmand",
                  "is_self", "whitelisted", "signature", "editeur", "ia")
+
+
+def row_can_close(r):
+    return actions.can_close(r.g.name, r.category, r.is_self, r.g.path, r.signature,
+                             r.entry.get("editeur", ""))
 
 
 def ram_candidates(rows, min_ram=20 * 1024 * 1024):
@@ -148,6 +153,8 @@ class App(tk.Tk):
         self.bind("<Map>", lambda e: self._on_restore() if e.widget is self else None)
         self.deiconify()
         self.after(50, self.refresh)
+        if self.kb.recovered is not None:
+            self.after(600, self._tell_recovered)
 
     # ================================================================ outils
     def px(self, n):
@@ -281,6 +288,16 @@ class App(tk.Tk):
         self.apply_theme()
 
     # ================================================================ rafraîchissement
+    def _tell_recovered(self):
+        """La base était abîmée : on le dit, au lieu de repartir de zéro en silence."""
+        when = self.kb.recovered
+        messagebox.showwarning("Base réparée", (
+            "Le fichier de la base de processus était abîmé.\n\n"
+            + (f"La sauvegarde du {when} a été reprise." if when else
+               "Aucune sauvegarde valide n'a été trouvée : la base initiale a été recréée.")
+            + "\n\nLe fichier abîmé est gardé dans le dossier des données (Réglages)."),
+            parent=self)
+
     def refresh(self):
         try:
             self._refresh_once()
@@ -298,32 +315,39 @@ class App(tk.Tk):
         created = 0
         for g in groups:
             lname = g.name.lower()
-            if self.kb.observe(g.name, g.path, new_launch=lname in launched):
-                created += 1
             info = self.sig.lookup(g.path) if g.path else None
             signature = (info or {}).get("signature", "")
             editeur = (info or {}).get("editeur") or (info or {}).get("signataire") or ""
-            if info:
+            expected = (self.kb.get(g.name) or {}).get("editeur", "")
+            impostor = safety.impostor_reason(g.name, g.path, signature, expected)
+            if self.kb.observe(g.name, "" if impostor else g.path,
+                               new_launch=lname in launched):
+                created += 1
+            if info and not impostor:
                 self.kb.set_identity(g.name, signature, editeur)
             entry = self.kb.get(g.name)
+            if impostor:  # il usurpe un nom connu : la fiche de l'original ne vaut pas pour lui
+                entry = {"nom": g.name, "categorie": "inconnu", "description": "",
+                         "editeur": expected}
             category = entry.get("categorie", "inconnu")
             sustained = bool(g.high_cpu_since) and now - g.high_cpu_since >= float(
                 st["suspect_duree_s"])
             # La détection des suspects reste indépendante de l'IA.
             reasons = safety.suspect_reasons(g.name, g.path, signature,
-                                             category != "inconnu", sustained)
+                                             category != "inconnu", sustained, expected)
             r = Row()
             r.g, r.entry, r.category = g, entry, category
-            r.reasons = reasons
+            r.reasons, r.impostor = reasons, impostor
             r.shown_cat = "suspect" if reasons else category
             r.gourmand = (g.cpu >= float(st["seuil_cpu"])
                           or g.ram >= float(st["seuil_ram_mo"]) * 1024 * 1024)
             r.is_self = any(p in self.scanner.self_pids for p in g.pids)
-            r.whitelisted = lname in white
+            r.whitelisted = lname in white and not impostor
             r.signature = signature
-            r.editeur = entry.get("editeur") or editeur
+            r.editeur = editeur if impostor else entry.get("editeur") or editeur
             ia = ia_by_name.get(lname)
-            r.ia = ia if ia and ia.get("validation") != "rejetee" else None
+            r.ia = (ia if ia and ia.get("validation") != "rejetee" and not impostor
+                    else None)
             nice = (info or {}).get("nom_lisible", "")
             stem = g.name[:-4] if g.name.lower().endswith(".exe") else g.name
             r.display = nice if nice and len(nice) <= 40 else stem
@@ -360,7 +384,7 @@ class App(tk.Tk):
     def close_row(self, r):
         if r is None or self.busy:
             return
-        ok, reason = actions.can_close(r.g.name, r.category, r.is_self)
+        ok, reason = row_can_close(r)
         if not ok:
             messagebox.showinfo(config.APP_NAME, reason, parent=self)
             return
@@ -384,7 +408,9 @@ class App(tk.Tk):
             for r in rows:
                 try:
                     closed, denied = actions.close_pids(r.g.name, r.category, list(r.g.pids),
-                                                        self.scanner.self_pids)
+                                                        self.scanner.self_pids, r.g.path,
+                                                        r.signature,
+                                                        r.entry.get("editeur", ""))
                     results.append((r, closed, denied, None))
                 except actions.Refused as ex:
                     results.append((r, 0, 0, str(ex)))
@@ -815,30 +841,35 @@ class ProcessPage(Page):
             line2.append("★ Liste blanche")
         line2.append(f"Emplacement : {r.g.path or 'inaccessible sans droits administrateur'}")
         self.d_info.configure(text="   ·   ".join(parts) + "\n" + "   ·   ".join(line2))
-        ok, _ = actions.can_close(r.g.name, r.category, r.is_self)
+        ok, _ = row_can_close(r)
         for b in (self.b_end, self.b_end2):
             b.state(["!disabled"] if ok and not app.busy else ["disabled"])
         self.b_white.configure(text="Retirer de la liste blanche" if r.whitelisted
                                else "Ajouter à la liste blanche")
         self.b_white.state(["!disabled"])
         self.b_edit.state(["!disabled"])
-        self.b_ia.state(["!disabled"] if r.category == "inconnu" else ["disabled"])
+        # imposteur : modifier la fiche ou demander à l'IA porterait sur l'original
+        self.b_ia.state(["!disabled"] if r.category == "inconnu" and not r.impostor
+                        else ["disabled"])
+        if r.impostor:
+            self.b_edit.state(["disabled"])
+            self.b_white.state(["disabled"])
         self.b_open.state(["!disabled"] if r.g.path else ["disabled"])
 
     def whitelist(self):
         r = self.selected_row()
-        if r:
+        if r and not r.impostor:
             self.app.toggle_whitelist(r.g.name)
             self.render_detail()
 
     def edit(self):
         r = self.selected_row()
-        if r:
+        if r and not r.impostor:
             EditDialog(self.app, r.g.name, on_save=self.render_detail)
 
     def describe(self):
         r = self.selected_row()
-        if r:
+        if r and not r.impostor:
             self.app.describe_with_ia([r.g.name])
 
     def open_location(self):
@@ -851,15 +882,18 @@ class ProcessPage(Page):
         if not r:
             return
         m = tk.Menu(self.app, tearoff=0)
-        ok, _ = actions.can_close(r.g.name, r.category, r.is_self)
+        ok, _ = row_can_close(r)
         m.add_command(label="Fin de tâche…", accelerator="Suppr",
                       command=lambda: self.app.close_row(r),
                       state="normal" if ok else "disabled")
         m.add_command(label="Retirer de la liste blanche" if r.whitelisted
-                      else "Ajouter à la liste blanche", command=self.whitelist)
-        m.add_command(label="Modifier l'explication…", command=self.edit)
+                      else "Ajouter à la liste blanche", command=self.whitelist,
+                      state="disabled" if r.impostor else "normal")
+        m.add_command(label="Modifier l'explication…", command=self.edit,
+                      state="disabled" if r.impostor else "normal")
         m.add_command(label="Décrire avec l'IA…", command=self.describe,
-                      state="normal" if r.category == "inconnu" else "disabled")
+                      state="normal" if r.category == "inconnu" and not r.impostor
+                      else "disabled")
         m.add_command(label="Ouvrir l'emplacement du fichier", command=self.open_location,
                       state="normal" if r.g.path else "disabled")
         m.tk_popup(event.x_root, event.y_root)

@@ -9,7 +9,10 @@ from .seed import load_seed
 
 CATEGORIES = ("vital", "peut_etre_ferme", "inconnu")
 RISQUES = ("aucun", "faible", "eleve")
-MAX_BACKUPS = 15
+# Sauvegardes gardées par type : un démarrage ne chasse jamais celles d'avant modification.
+MAX_BACKUPS = {"demarrage": 7}
+MAX_BACKUPS_DEFAULT = 20
+LAST_GOOD = "derniere.json"  # copie faite juste après chaque modification de l'utilisateur
 SAVE_DELAY_S = 15  # les mises à jour « dernière vue » sont regroupées
 
 
@@ -21,12 +24,11 @@ class KnowledgeBase:
     def __init__(self, path=None):
         self.path = path or config.BASE_FILE
         config.ensure_dirs()
-        data = config.read_json(self.path, None)
-        self.entries = {}
-        if isinstance(data, dict):
-            for e in data.get("processus", []):
-                if e.get("nom"):
-                    self.entries[e["nom"].lower()] = e
+        existed = self.path.exists()
+        self.entries = _entries(config.read_json(self.path, None)) or {}
+        self.recovered = None  # après une base abîmée : date de la sauvegarde reprise, ou ""
+        if existed and not self.entries:
+            self._recover()
         # Ajoute les entrées de la base initiale qui manquent (premier lancement
         # ou nouvelle version), sans jamais écraser ce qui existe déjà.
         added = 0
@@ -127,6 +129,7 @@ class KnowledgeBase:
             e.update(extra)
         self._dirty = True
         self.save(force=True)
+        self._keep_last_good()
 
     # ---------- export / import ----------
     def export_unknowns(self, out_path):
@@ -189,6 +192,7 @@ class KnowledgeBase:
             ok += 1
         self._dirty = True
         self.save(force=True)
+        self._keep_last_good()
         return ok, ignored
 
     # ---------- sauvegarde ----------
@@ -211,14 +215,49 @@ class KnowledgeBase:
         if not self.path.exists():
             return
         config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-        shutil.copy2(self.path, config.BACKUP_DIR / f"base_{stamp}_{reason}.json")
-        olds = sorted(config.BACKUP_DIR.glob("base_*.json"))
-        for p in olds[:-MAX_BACKUPS]:
+        now = datetime.now()
+        if reason == "demarrage" and any(
+                config.BACKUP_DIR.glob(f"base_{now:%Y%m%d}-*_demarrage.json")):
+            return  # une par jour suffit
+        shutil.copy2(self.path, config.BACKUP_DIR / f"base_{now:%Y%m%d-%H%M%S}_{reason}.json")
+        olds = sorted(config.BACKUP_DIR.glob(f"base_*_{reason}.json"))
+        for p in olds[:-MAX_BACKUPS.get(reason, MAX_BACKUPS_DEFAULT)]:
             try:
                 p.unlink()
             except OSError:
                 pass
+
+
+    def _keep_last_good(self):
+        shutil.copy2(self.path, config.BACKUP_DIR / LAST_GOOD)
+
+    def _recover(self):
+        """Base illisible : reprend la sauvegarde valide la plus récente."""
+        self.recovered = ""
+        if self.path.exists():  # lisible mais sans contenu valable : on le garde de côté
+            shutil.copy2(self.path, f"{self.path}.abime-{datetime.now():%Y%m%d-%H%M%S}")
+        files = [p for p in config.BACKUP_DIR.glob("*.json") if p.is_file()]
+        for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True):
+            try:
+                with open(p, encoding="utf-8") as f:
+                    entries = _entries(json.load(f))
+            except (OSError, ValueError):
+                continue
+            if entries:
+                self.entries = entries
+                self.recovered = f"{datetime.fromtimestamp(p.stat().st_mtime):%d/%m/%Y à %H:%M}"
+                config.write_json(self.path, {"version": 1,
+                                              "processus": list(entries.values())})
+                return
+
+
+def _entries(data):
+    """{nom en minuscules: fiche} si le contenu est une base valide, sinon None."""
+    items = data.get("processus") if isinstance(data, dict) else None
+    if not isinstance(items, list):
+        return None
+    return {e["nom"].lower(): e for e in items
+            if isinstance(e, dict) and isinstance(e.get("nom"), str) and e["nom"]}
 
 
 def _extract_json_list(text):

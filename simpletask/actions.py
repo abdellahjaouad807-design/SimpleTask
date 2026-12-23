@@ -10,6 +10,7 @@ from datetime import datetime
 import psutil
 
 from . import config, safety
+from .scanner import exe_path
 
 WM_CLOSE = 0x0010
 _user32 = ctypes.windll.user32
@@ -20,10 +21,12 @@ class Refused(Exception):
     """Fermeture interdite par un garde-fou."""
 
 
-def can_close(name, category, is_self=False):
+def can_close(name, category, is_self=False, path="", signature="", editeur=""):
     """Retourne (autorisé, raison si refusé). Vérifié juste avant chaque fermeture."""
     if is_self:
         return False, "C'est SimpleTask lui-même."
+    if safety.impostor_reason(name, path, signature, editeur):
+        return True, ""  # il usurpe le nom : la protection de l'original ne s'applique pas
     if safety.is_protected(name):
         return False, "C'est un élément essentiel de Windows. Il est protégé."
     if category == "vital":
@@ -49,20 +52,26 @@ def _post_close_to_windows(pids):
     return bool(found)
 
 
-def close_pids(name, category, pids, self_pids):
+def close_pids(name, category, pids, self_pids, path="", signature="", editeur=""):
     """Ferme les processus d'une application. Retourne (fermés, refusés_par_windows).
 
     D'abord une demande de fermeture normale, puis une fermeture forcée après
     quelques secondes pour ce qui reste."""
-    ok, reason = can_close(name, category, any(p in self_pids for p in pids))
+    ok, reason = can_close(name, category, any(p in self_pids for p in pids),
+                           path, signature, editeur)
     if not ok:
         raise Refused(reason)
+    impostor = bool(safety.impostor_reason(name, path, signature, editeur))
     procs = []
     for pid in pids:
         try:
             p = psutil.Process(pid)
-            if p.name().lower() == name.lower():  # le PID n'a pas été réutilisé
-                procs.append(p)
+            if p.name().lower() != name.lower():  # le PID a été réutilisé
+                continue
+            # imposteur : on revérifie le fichier, pour ne jamais toucher à l'original
+            if impostor and exe_path(pid).lower() != path.lower():
+                continue
+            procs.append(p)
         except psutil.Error:
             pass
     if not procs:

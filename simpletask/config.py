@@ -1,10 +1,11 @@
 """Chemins des fichiers et réglages de l'utilisateur."""
 import json
 import os
+import time
 from pathlib import Path
 
 APP_NAME = "SimpleTask"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 # Toutes les données restent sur le PC, dans %APPDATA%\SimpleTask
 # (variable SIMPLETASK_DATA possible pour les tests).
@@ -36,7 +37,14 @@ def read_json(path, default):
     try:
         with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
-    except (OSError, ValueError):
+    except ValueError:
+        # fichier abîmé : on le met de côté au lieu de l'écraser sans prévenir
+        try:
+            os.replace(path, f"{path}.abime-{time.strftime('%Y%m%d-%H%M%S')}")
+        except OSError:
+            pass
+        return default
+    except OSError:
         return default
 
 
@@ -45,6 +53,8 @@ def write_json(path, data):
     tmp = Path(str(path) + ".tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())  # évite un fichier tronqué après une coupure de courant
     os.replace(tmp, path)
 
 

@@ -39,17 +39,63 @@ SYSTEM_LOCATIONS = {
     "fontdrvhost.exe": (_SYS32,),
     "audiodg.exe": (_SYS32,),
     "wmiprvse.exe": (os.path.join(_SYS32, "wbem"), os.path.join(_WOW64, "wbem")),
-    "explorer.exe": (_WIN,),
+    "explorer.exe": (_WIN, _WOW64),
     "lsaiso.exe": (_SYS32,),
-    "userinit.exe": (_SYS32,),
-    "searchindexer.exe": (_SYS32,),
+    "userinit.exe": (_SYS32, _WOW64),
+    "searchindexer.exe": (_SYS32, _WOW64),
 }
+
+# Éditeurs qui signent toujours leurs programmes : un fichier NON signé qui porte le nom
+# d'un de leurs programmes n'est pas l'original. (Liste volontairement courte : beaucoup de
+# logiciels libres, et certains fichiers de Riot, ne sont pas signés.)
+SIGNING_PUBLISHERS = frozenset((
+    "Microsoft", "Google", "Mozilla", "NVIDIA", "Intel", "Realtek", "Discord Inc.", "Valve",
+    "Adobe", "Apple", "Spotify", "Dropbox", "Zoom", "Opera", "Brave Software",
+    "Slack Technologies", "Avast", "AVG", "ESET", "Bitdefender", "McAfee", "Kaspersky",
+    "Malwarebytes",
+))
+_STORE = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "WindowsApps").lower()
 
 _LEET = str.maketrans({"0": "o", "1": "l", "3": "e", "5": "s", "7": "t", "4": "a", "8": "b", "!": "i"})
 
 
 def is_protected(name):
     return (name or "").lower() in PROTECTED
+
+
+def _under(path, folder):
+    return path.startswith(folder + "\\")
+
+
+def _admin_only_folder(path):
+    """Dossiers où seul Windows (ou un administrateur) peut écrire : un fichier non signé
+    y est normal (applis du Store signées par paquet), sauf dans Windows\\Temp et Tasks."""
+    if _under(path, _STORE):
+        return True
+    return _under(path, _WIN) and not any(
+        _under(path, os.path.join(_WIN, d)) for d in ("temp", "tasks"))
+
+
+def impostor_reason(name, path, signature, editeur):
+    """Pourquoi ce fichier n'est PAS le programme dont il porte le nom, sinon "".
+
+    Un nom ne prouve rien : un imposteur ne reçoit ni la fiche ni la protection de
+    l'original. Dans le doute (chemin inconnu, signature pas encore vérifiée), on répond ""
+    et la protection reste active."""
+    if not path:
+        return ""
+    lname, p = (name or "").lower(), os.path.normpath(path).lower()
+    folder = os.path.dirname(p)
+    if lname in SYSTEM_LOCATIONS and folder not in SYSTEM_LOCATIONS[lname]:
+        # dans le dossier Windows lui-même, il faut en plus l'absence de signature
+        if signature == "non_signe" or not _under(p, _WIN):
+            return (f"Il porte le nom d'un programme de Windows ({name}) mais n'est pas "
+                    f"rangé au bon endroit ({os.path.dirname(path)}).")
+    if (signature == "non_signe" and not _admin_only_folder(p)
+            and (is_protected(name) or editeur in SIGNING_PUBLISHERS)):
+        return (f"Il porte le nom d'un programme de {editeur or 'Windows'} ({name}), mais il "
+                "n'a pas la signature de cet éditeur : ce n'est sans doute pas l'original.")
+    return ""
 
 
 def unusual_folder(path):
@@ -97,18 +143,22 @@ def impersonated_system_name(name):
     return None
 
 
-def suspect_reasons(name, path, signature, known, sustained_high_cpu):
+def suspect_reasons(name, path, signature, known, sustained_high_cpu, editeur=""):
     """Liste des raisons (en français simple) pour lesquelles un processus est suspect.
 
     signature : "signe", "non_signe" ou "" (pas encore vérifiée).
     known     : True si le processus est décrit dans la base (pas « Inconnu »).
+    editeur   : éditeur attendu d'après la base (pour repérer les imposteurs).
     """
     reasons = []
     lname = (name or "").lower()
+    impostor = impostor_reason(name, path, signature, editeur)
+    if impostor:
+        reasons.append(impostor)
     if signature == "non_signe" and unusual_folder(path):
         reasons.append("Il n'est pas signé numériquement et se lance depuis un dossier "
                        "inhabituel (Temp, AppData ou Téléchargements).")
-    if path and lname in SYSTEM_LOCATIONS:
+    if path and lname in SYSTEM_LOCATIONS and not impostor:
         folder = os.path.dirname(path).lower()
         if folder not in SYSTEM_LOCATIONS[lname]:
             reasons.append(f"Il porte le nom d'un programme de Windows ({name}) mais n'est pas "
