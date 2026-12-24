@@ -9,6 +9,7 @@ import queue
 import subprocess
 import tempfile
 import threading
+import time
 
 from . import config
 
@@ -47,6 +48,10 @@ def _mtime(path):
         return None
 
 
+# Vérification sans réponse claire : nouvel essai après 1 min, 10 min, 1 h, puis 1 fois/jour.
+RETRY_DELAYS_S = (60, 600, 3600, 86400)
+
+
 class SignatureChecker:
     def __init__(self):
         self._lock = threading.Lock()
@@ -65,12 +70,13 @@ class SignatureChecker:
         with self._lock:
             info = self._cache.get(key)
             # "produit" absent = entrée d'une ancienne version : on la revérifie
-            if info and info.get("mtime") == _mtime(path) and "produit" in info:
-                return info
-            if key not in self._pending:
+            if not (info and info.get("mtime") == _mtime(path) and "produit" in info):
+                info = None
+            retry = info and not info["signature"] and time.time() >= info.get("reessai", 0)
+            if (info is None or retry) and key not in self._pending:
                 self._pending.add(key)
                 self._queue.put(path)
-        return None
+            return info
 
     def save(self):
         with self._lock:
@@ -93,17 +99,32 @@ class SignatureChecker:
                 for path in batch:
                     key = path.lower()
                     r = results.get(key)
-                    self._cache[key] = {
+                    old = self._cache.get(key) or {}
+                    mtime = _mtime(path)
+                    if r is None and old.get("mtime") == mtime and "produit" in old:
+                        info = self._cache[key] = dict(old)  # garde ce qu'on savait déjà
+                        self._plan_retry(info, old)
+                        self._pending.discard(key)
+                        continue
+                    info = self._cache[key] = {
                         "signature": _STATUS.get(r["s"], "") if r else "",
                         "signataire": (r or {}).get("n") or "",
                         "editeur": (r or {}).get("c") or "",
                         "nom_lisible": ((r or {}).get("d") or "").strip(),
                         "produit": ((r or {}).get("pn") or "").strip(),
                         "version": ((r or {}).get("v") or "").strip(),
-                        "mtime": _mtime(path),
+                        "mtime": mtime,
                     }
+                    if not info["signature"]:
+                        self._plan_retry(info, old if old.get("mtime") == mtime else {})
                     self._pending.discard(key)
                 self._dirty = True
+
+    @staticmethod
+    def _plan_retry(info, old):
+        n = int(old.get("essais", 0))
+        info["essais"] = n + 1
+        info["reessai"] = time.time() + RETRY_DELAYS_S[min(n, len(RETRY_DELAYS_S) - 1)]
 
     @staticmethod
     def _run_powershell(paths):

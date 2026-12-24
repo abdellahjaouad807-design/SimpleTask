@@ -9,3 +9,4 @@ Pièges : sans droits admin, pas de débit réseau par processus (colonne Résea
 Perf : ne redessiner que le nécessaire (survol = 2 lignes, rien quand la fenêtre est réduite).
 Sécurité : un nom ne prouve rien ; toute décision de fermeture passe par `safety.impostor_reason` (emplacement + signature), revérifiée dans `actions.close_pids`. Dans le doute, on protège.
 Données : `base.json` illisible = mis de côté (`.abime-*`) puis dernière sauvegarde valide reprise ; sauvegardes limitées par type.
+Instance unique : `instance.py` (mutex par dossier de données) ; la relance admin passe `--relance` et attend la fermeture de l'ancienne copie. Tout texte partagé ou envoyé passe par `config.mask_user`.

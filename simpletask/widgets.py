@@ -732,7 +732,7 @@ class NavItem(tk.Frame):
 
 
 class ScrollFrame(tk.Frame):
-    """Zone défilante verticale (pour les réglages)."""
+    """Zone défilante verticale (réglages, longues listes)."""
 
     def __init__(self, master, app):
         super().__init__(master, highlightthickness=0, bd=0)
@@ -748,10 +748,13 @@ class ScrollFrame(tk.Frame):
             scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(
             self.win, width=e.width))
-        self.bind_all("<MouseWheel>", self._wheel, add="+")
+        # sur la fenêtre qui la contient : la liaison disparaît avec elle
+        self.winfo_toplevel().bind("<MouseWheel>", self._wheel, add="+")
         self.apply_theme()
 
     def _wheel(self, e):
+        if self.inner.winfo_reqheight() <= self.canvas.winfo_height():
+            return  # tout est déjà visible
         w = self.winfo_containing(e.x_root, e.y_root)
         while w is not None:
             if w is self:

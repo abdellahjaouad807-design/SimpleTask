@@ -209,6 +209,61 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(len(list(config.BACKUP_DIR.glob("*_demarrage.json"))), 7)
         self.assertEqual(len(list(config.BACKUP_DIR.glob("*_modification.json"))), n)
 
+    def test_10_une_seule_instance(self):
+        from simpletask import instance
+        token = instance.acquire()
+        self.assertTrue(token)
+        code = ("import sys; from simpletask import instance; "
+                "sys.exit(0 if instance.acquire(float(sys.argv[1])) else 7)")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+        def other(wait):
+            return subprocess.Popen([sys.executable, "-c", code, str(wait)], cwd=root,
+                                    env=dict(os.environ, PYTHONPATH=root))
+        self.assertEqual(other(0).wait(20), 7)      # déjà ouvert : refusé
+        waiting = other(15)                          # relance admin : attend la fermeture
+        time.sleep(1.5)
+        self.assertIsNone(waiting.poll())
+        instance.release(token)
+        self.assertEqual(waiting.wait(20), 0)
+
+    def test_11_export_sans_nom_utilisateur(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, USERNAME="Marcel"):
+            kb = KnowledgeBase()
+            path = r"C:\Users\Marcel\AppData\Local\X\OutilPerso.exe"
+            kb.observe("OutilPerso.exe", path)
+            kb.set_identity("OutilPerso.exe", "non_signe", "marcel")
+            out = os.path.join(_TMP, "export_perso.txt")
+            kb.export_unknowns(out)
+            with open(out, encoding="utf-8") as f:
+                text = f.read()
+            self.assertNotIn("marcel", text.lower())
+            self.assertIn("AppData", text)           # le reste du chemin aide à identifier
+            kb.import_file(out)                      # l'import ne remplace pas les vraies infos
+            e = kb.get("outilperso.exe")
+            self.assertEqual((e["chemin"], e["editeur"]), (path, "marcel"))
+
+    def test_12_signature_retentee_apres_un_echec(self):
+        from unittest import mock
+        from simpletask import signatures
+        path = os.path.join(os.environ["SystemRoot"], "System32", "notepad.exe")
+        ok = {path.lower(): {"p": path, "s": "Valid", "n": "Microsoft", "c": "Microsoft",
+                             "d": "Bloc-notes", "pn": "Windows", "v": "1"}}
+        answers = [{}, ok]
+        with mock.patch.object(SignatureChecker, "_run_powershell",
+                               staticmethod(lambda paths: answers.pop(0))), \
+                mock.patch.object(signatures, "RETRY_DELAYS_S", (0.6,)):
+            sig = SignatureChecker()
+            sig._cache.clear()
+            first = wait_for(lambda: sig.lookup(path), 10)
+            self.assertEqual(first["signature"], "")
+            done = wait_for(lambda: (sig.lookup(path) or {}).get("signature"), 10)
+            self.assertEqual(done, "signe")
+            time.sleep(1.2)
+            sig.lookup(path)
+            self.assertEqual(answers, [])            # réponse claire : plus de nouvel essai
+
     def test_7_faux_svchost(self):
         self.assertEqual(safety.impersonated_system_name("svch0st.exe"), "svchost.exe")
         self.assertEqual(safety.impersonated_system_name("scvhost.exe"), "svchost.exe")

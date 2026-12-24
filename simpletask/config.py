@@ -1,11 +1,12 @@
 """Chemins des fichiers et réglages de l'utilisateur."""
 import json
 import os
+import re
 import time
 from pathlib import Path
 
 APP_NAME = "SimpleTask"
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 
 # Toutes les données restent sur le PC, dans %APPDATA%\SimpleTask
 # (variable SIMPLETASK_DATA possible pour les tests).
@@ -56,6 +57,14 @@ def write_json(path, data):
         f.flush()
         os.fsync(f.fileno())  # évite un fichier tronqué après une coupure de courant
     os.replace(tmp, path)
+
+
+def mask_user(text):
+    """Remplace le nom d'utilisateur Windows, pour ce qui est envoyé ou partagé."""
+    for name in {os.environ.get("USERNAME", ""), Path.home().name}:
+        if len(name) >= 3:
+            text = re.sub(re.escape(name), "<utilisateur>", text, flags=re.IGNORECASE)
+    return text
 
 
 def load_settings():

@@ -10,6 +10,7 @@ from datetime import datetime
 import psutil
 
 from . import config, safety
+from .instance import RELAUNCH_ARG
 from .scanner import exe_path
 
 WM_CLOSE = 0x0010
@@ -125,10 +126,12 @@ def is_admin():
 def relaunch_as_admin():
     """Relance SimpleTask avec les droits administrateur (Windows demande confirmation)."""
     if getattr(sys, "frozen", False):
-        exe, params = sys.executable, ""
+        exe, params = sys.executable, RELAUNCH_ARG
+        # nouvelle copie indépendante, qui n'utilise pas les fichiers temporaires de celle-ci
+        os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     else:
         exe = sys.executable
-        params = subprocess.list2cmdline([os.path.abspath(sys.argv[0])] + sys.argv[1:])
+        params = subprocess.list2cmdline([os.path.abspath(sys.argv[0]), RELAUNCH_ARG])
     r = ctypes.windll.shell32.ShellExecuteW(None, "runas", exe, params, None, 1)
     return r > 32
 

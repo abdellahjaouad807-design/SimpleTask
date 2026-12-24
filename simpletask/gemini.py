@@ -140,11 +140,6 @@ def scrub(text, key):
 
 
 # ============================================================ données envoyées
-def _username_variants():
-    names = {os.environ.get("USERNAME", ""), Path.home().name}
-    return [n for n in names if len(n) >= 3]
-
-
 def sanitize_value(value, max_len=160):
     """Une valeur de métadonnée, sans chemin ni nom d'utilisateur."""
     if not value:
@@ -152,9 +147,7 @@ def sanitize_value(value, max_len=160):
     v = re.sub(r"[\x00-\x1f\x7f]", " ", str(value)).strip()
     if re.search(r"[a-zA-Z]:\\|\\\\|/Users/|\\Users\\", v):
         return ""  # ressemble à un chemin : on n'envoie rien
-    for name in _username_variants():
-        v = re.sub(re.escape(name), "<utilisateur>", v, flags=re.IGNORECASE)
-    return v[:max_len]
+    return config.mask_user(v)[:max_len]
 
 
 def build_item(name, info):

@@ -135,8 +135,8 @@ class KnowledgeBase:
     def export_unknowns(self, out_path):
         items = [{
             "nom": e["nom"],
-            "chemin": e.get("chemin", ""),
-            "editeur": e.get("editeur", ""),
+            "chemin": config.mask_user(e.get("chemin", "")),
+            "editeur": config.mask_user(e.get("editeur", "")),
             "signature": e.get("signature", ""),
             "description": "",
             "categorie": "inconnu",
@@ -177,7 +177,8 @@ class KnowledgeBase:
             name = str(it["nom"]).strip()
             e = self.get(name)
             if e is None:
-                self.observe(name, it.get("chemin") or None)
+                path = str(it.get("chemin") or "")
+                self.observe(name, None if "<utilisateur>" in path else path or None)
                 e = self.get(name)
             desc = str(it.get("description", "")).strip()
             if desc:
@@ -186,7 +187,7 @@ class KnowledgeBase:
             risque = str(it.get("risque", "")).strip().lower()
             if risque in RISQUES:
                 e["risque"] = risque
-            if str(it.get("editeur", "")).strip():
+            if str(it.get("editeur") or "").strip() and "<utilisateur>" not in str(it["editeur"]):
                 e["editeur"] = str(it["editeur"]).strip()
             e["source"] = "utilisateur"
             ok += 1

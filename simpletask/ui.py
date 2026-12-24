@@ -12,7 +12,7 @@ from tkinter import font as tkfont
 import psutil
 import sv_ttk
 
-from . import actions, cle_api, config, gemini, safety
+from . import actions, cle_api, config, gemini, instance, safety
 from .base import KnowledgeBase
 from .ia_cache import IACache
 from .icons import IconCache
@@ -56,6 +56,9 @@ def fmt_duration(s):
     h, s = divmod(s, 3600)
     m, _ = divmod(s, 60)
     return (f"{d} j " if d else "") + f"{h:02d}:{m:02d}"
+
+
+WINDOW_TITLE = f"{config.APP_NAME} — gestionnaire de tâches"
 
 
 class Row:
@@ -117,7 +120,7 @@ class App(tk.Tk):
         self._flat_buttons = []     # boutons plats, recolorés au changement de thème
         self.boot_time = psutil.boot_time()
 
-        self.title(f"{config.APP_NAME} — gestionnaire de tâches")
+        self.title(WINDOW_TITLE)
         self.k = max(1.0, self.winfo_fpixels("1i") / 96)
         self.icons = IconCache(self, self.px(16))
         w = min(self.px(1500), int(self.winfo_screenwidth() * 0.92))
@@ -1468,6 +1471,13 @@ class FreeRamDialog(Dialog):
             "n'y est pas enregistré sera perdu. Les processus vitaux, inconnus, suspects et ceux "
             "de la liste blanche ne sont jamais proposés.")).pack(anchor="w", pady=(P(4), P(12)))
         self.vars = []
+        # boutons et total d'abord : ils restent visibles même avec une très longue liste
+        bf = ttk.Frame(b)
+        bf.pack(side="bottom", fill="x")
+        self.total = ttk.Label(b, font=app.font_bold)
+        self.total.pack(side="bottom", anchor="w", pady=P(12))
+        self.scroll = ScrollFrame(b, app)
+        self.scroll.pack(fill="both", expand=True)
         for r in rows:
             # les éléments à risque « faible » arrêtent une fonction : décochés par défaut
             v = tk.BooleanVar(value=r.entry.get("risque") != "faible")
@@ -1475,12 +1485,12 @@ class FreeRamDialog(Dialog):
             txt = f"{r.display}  —  {fmt_mo(r.g.ram)}"
             if r.entry.get("risque") == "faible":
                 txt += "   (une fonction s'arrêtera)"
-            ttk.Checkbutton(b, text=txt, variable=v).pack(anchor="w", pady=1)
+            ttk.Checkbutton(self.scroll.inner, text=txt, variable=v).pack(anchor="w", pady=1)
             self.vars.append(v)
-        self.total = ttk.Label(b, font=app.font_bold)
-        self.total.pack(anchor="w", pady=P(12))
-        bf = ttk.Frame(b)
-        bf.pack(fill="x")
+        inner = self.scroll.inner
+        inner.update_idletasks()
+        self.scroll.canvas.configure(width=max(inner.winfo_reqwidth(), P(560)), height=min(
+            inner.winfo_reqheight(), int(self.winfo_screenheight() * 0.45)))
         ttk.Button(bf, text="Annuler", command=self.destroy).pack(side="right")
         self.ok = ttk.Button(bf, text="Fermer la sélection", style="Accent.TButton",
                              command=self.confirm)
@@ -1510,5 +1520,12 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except (AttributeError, OSError):
         pass
+    token = instance.acquire(wait=15 if instance.RELAUNCH_ARG in sys.argv else 0)
+    if token is None:
+        if not instance.show_existing(WINDOW_TITLE):
+            ctypes.windll.user32.MessageBoxW(None, "SimpleTask est déjà ouvert.",
+                                             config.APP_NAME, 0x40)
+        return
     app = App()
     app.mainloop()
+    instance.release(token)
