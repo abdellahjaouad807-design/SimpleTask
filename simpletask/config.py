@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 APP_NAME = "SimpleTask"
-VERSION = "1.0.2"
+VERSION = "2.0.0"
 
 # Toutes les données restent sur le PC, dans %APPDATA%\SimpleTask
 # (variable SIMPLETASK_DATA possible pour les tests).
@@ -26,6 +26,7 @@ DEFAULT_SETTINGS = {
     "suspect_duree_s": 60,       # ... pendant cette durée => Suspect
     "theme": "sombre",           # "sombre" ou "clair"
     "liste_blanche": [],         # noms (en minuscules) jamais proposés à la fermeture
+    "croix_cache": True,         # la croix cache la fenêtre près de l'horloge
 }
 
 

@@ -20,7 +20,7 @@ from simpletask import actions, config, safety  # noqa: E402
 from simpletask.base import KnowledgeBase  # noqa: E402
 from simpletask.scanner import Scanner  # noqa: E402
 from simpletask.signatures import SignatureChecker  # noqa: E402
-from simpletask.ui import ram_candidates  # noqa: E402
+from simpletask.modele import ram_candidates  # noqa: E402
 
 
 def wait_for(cond, timeout=60):

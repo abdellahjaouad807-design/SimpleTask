@@ -3,8 +3,8 @@ SimpleTask - gestionnaire de tâches simplifié
 
 LANCER
 ------
-1. Dézippe le dossier où tu veux (ex. sur le Bureau).
-2. Double-clique sur SimpleTask.exe.
+1. Dézippe le dossier SimpleTask où tu veux (ex. sur le Bureau). Garde-le entier.
+2. Ouvre-le et double-clique sur SimpleTask.exe.
    Si Windows affiche « Windows a protégé votre ordinateur » :
    clique sur « Informations complémentaires » puis « Exécuter quand même ».
    (C'est normal : le programme n'est pas signé par un éditeur payant.)
@@ -18,6 +18,8 @@ UTILISER
   Rouge = ne jamais fermer   Vert = peut être fermé
   Gris  = inconnu            Orange = suspect
 - « Fin de tâche » (ou touche Suppr) : ferme l'application choisie.
+- La croix cache SimpleTask près de l'horloge. Pour l'arrêter : clic droit sur son
+  icône > Quitter.
 - « Libérer de la RAM » : ferme d'un coup les applis inutiles (tu choisis lesquelles).
 
 

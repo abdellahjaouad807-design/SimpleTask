@@ -1,4 +1,7 @@
 psutil==7.2.2
-sv-ttk==2.6.1
+PyQt6==6.12.2
+PyQt6-Qt6==6.12.1
+PyQt6_sip==13.13.2
+# construction de l'exécutable
 pillow==13.0.0
 pyinstaller==6.22.3

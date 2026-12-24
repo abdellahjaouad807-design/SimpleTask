@@ -1,5 +1,6 @@
-"""Construit dist/SimpleTask.exe (un seul fichier).  Usage : python build.py"""
+"""Construit le dossier dist/SimpleTask, prêt à lancer.  Usage : build.bat (ou python build.py)"""
 import os
+import shutil
 import subprocess
 import sys
 
@@ -23,19 +24,29 @@ def make_icon():
     img.save(ICON, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)])
 
 
+# Fichiers de Qt inutiles ici (rendu 3D logiciel, lecteur PDF, traductions) : ~30 Mo de moins
+USELESS = ("bin/opengl32sw.dll", "bin/Qt6Pdf.dll", "plugins/imageformats/qpdf.dll", "translations")
+
+
 def build():
     make_icon()
     subprocess.check_call([
-        sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile",
+        sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--onedir",
         "--noconsole", "--name", "SimpleTask", "--icon", ICON,
         "--add-data", f"{ICON}{os.pathsep}assets",
         "--add-data", f"{os.path.join(ROOT, 'config', 'gemini.json')}{os.pathsep}config",
-        "--collect-data", "sv_ttk",
-        "--exclude-module", "PIL", "--exclude-module", "unittest",
+        "--exclude-module", "PIL", "--exclude-module", "unittest", "--exclude-module", "tkinter",
         "--exclude-module", "pydoc", "--exclude-module", "numpy",
         os.path.join(ROOT, "SimpleTask.pyw"),
     ], cwd=ROOT)
-    print("\nExécutable :", os.path.join(ROOT, "dist", "SimpleTask.exe"))
+    qt = os.path.join(ROOT, "dist", "SimpleTask", "_internal", "PyQt6", "Qt6")
+    for name in USELESS:
+        path = os.path.join(qt, *name.split("/"))
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        elif os.path.exists(path):
+            os.remove(path)
+    print("\nPrêt :", os.path.join(ROOT, "dist", "SimpleTask", "SimpleTask.exe"))
 
 
 if __name__ == "__main__":

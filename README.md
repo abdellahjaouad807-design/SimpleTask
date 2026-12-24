@@ -5,8 +5,9 @@ Gestionnaire de tâches simplifié et guidé pour Windows 10 / 11, avec un assis
 
 ## Lancer
 
-- **Exécutable** : `dist\SimpleTask.exe` (un seul fichier, aucune installation).
-- **Depuis le code** : `pip install psutil sv-ttk` puis double-clic sur `SimpleTask.pyw`.
+- **Exécutable** : `dist\SimpleTask\SimpleTask.exe` (dossier à garder entier, aucune installation).
+- **Depuis le code** : `python -m venv .venv`, `.venv\Scripts\pip install -r requirements.txt`,
+  puis `.venv\Scripts\pythonw SimpleTask.pyw`.
 
 ## Interface
 
@@ -21,7 +22,10 @@ Menu latéral comme le Gestionnaire de tâches de Windows 11 :
 | Journal | Ce qui a été fermé |
 | Réglages | Surveillance, liste blanche, assistant IA, droits administrateur |
 
-Thème clair / sombre (thème Sun Valley, barre de titre assortie).
+Thème clair / sombre, barre de titre assortie.
+
+- **Croix** : cache SimpleTask près de l'horloge (réglable). Clic sur l'icône pour le rouvrir,
+  clic droit puis « Quitter » pour l'arrêter. Une seule copie à la fois.
 
 - **Comme le Gestionnaire de tâches** : icônes des applications, sections « Applications »,
   « Processus en arrière-plan » et « Processus Windows » (case « Regrouper par type »),
@@ -31,11 +35,11 @@ Thème clair / sombre (thème Sun Valley, barre de titre assortie).
   actives.
 - **Fin de tâche** : bouton en haut et dans le panneau de détail, ou touche **Suppr** sur la
   ligne choisie (toujours avec confirmation ; ignorée quand on tape dans la recherche).
-- **Largeur des colonnes** : glissez la séparation entre deux titres pour agrandir une
-  colonne au détriment de sa voisine. Les largeurs sont mémorisées ; double-clic sur une
+- **Largeur des colonnes** : glissez la séparation entre deux titres ; la dernière colonne
+  prend la place restante. Les largeurs sont mémorisées ; double-clic sur une
   séparation pour revenir aux largeurs d'origine.
-- **Légèreté** : le survol ne recolore que deux lignes, les dessins sont regroupés, et rien
-  n'est redessiné quand la fenêtre est réduite (utile pendant un jeu).
+- **Légèreté** : seules les lignes visibles sont dessinées, et rien n'est redessiné quand la
+  fenêtre est réduite ou cachée (utile pendant un jeu).
 
 ## Assistant IA (Gemini)
 
@@ -108,20 +112,23 @@ Une clé intégrée à un programme distribué n'est jamais secrète. Deux optio
 
 | Fichier | Rôle |
 |---|---|
-| `simpletask/ui.py` | Fenêtre principale et pages |
-| `simpletask/widgets.py` | Liste dessinée, courbes, menu latéral |
-| `simpletask/ia_ui.py` | Page Assistant IA et ses fenêtres (accord, envoi, confirmation) |
-| `simpletask/gemini.py` | Client Gemini, validation, lots, relances |
-| `simpletask/ia_cache.py` | Empreintes et cache des identifications |
-| `simpletask/cle_api.py` | Clé API : variable d'environnement ou Gestionnaire d'identification |
-| `simpletask/scanner.py`, `base.py`, `seed.py`, `safety.py`, `signatures.py`, `actions.py` | Inchangés dans leur rôle |
+| `simpletask/modele.py` | Ce que l'interface affiche, sans Qt : lignes, tri, sections, conseils, fermeture |
+| `simpletask/ui/window.py` | Fenêtre principale, rafraîchissement, icône près de l'horloge, lancement |
+| `simpletask/ui/pages.py` | Processus, Performances, À compléter, Journal |
+| `simpletask/ui/ia_page.py`, `settings_page.py`, `dialogs.py` | Assistant IA, Réglages, fenêtres |
+| `simpletask/ui/table.py`, `theme.py` | Liste dessinée, couleurs et petits composants |
+| `simpletask/scanner.py`, `base.py`, `seed.py` | Lecture des processus, base de connaissances |
+| `simpletask/safety.py`, `signatures.py`, `actions.py` | Protection, suspects, signatures, fermeture |
+| `simpletask/gemini.py`, `ia_cache.py`, `cle_api.py` | Assistant IA : client, cache, clé |
+| `simpletask/instance.py`, `config.py` | Copie unique, fichiers et réglages |
 
 ## Tests et construction
 
 ```
-python tests\test_acceptance.py     # critères d'acceptation du cahier des charges
-python tests\test_gemini.py         # IA : validation JSON, cache, erreurs, hors ligne (réponses simulées)
-python build.py                     # construit dist\SimpleTask.exe (pyinstaller, pillow)
+build.bat                                      # crée .venv, installe, construit dist\SimpleTask
+.venv\Scripts\python tests\test_acceptance.py  # cahier des charges, sécurité, données
+.venv\Scripts\python tests\test_gemini.py      # IA : validation, cache, erreurs, hors ligne
+.venv\Scripts\python tests\test_ui.py          # interface, sans rien afficher
 ```
 
-Les tests de l'IA n'appellent jamais Google : aucun quota n'est consommé.
+Aucun test n'appelle Google.
